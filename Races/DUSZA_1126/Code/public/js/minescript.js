@@ -505,29 +505,19 @@ function countGold(map) {
   }
 
 
-
-
-
-  
   function splitSourceLines(source) {
-    // Biztosítjuk, hogy szöveggel dolgozzunk akkor is, ha a hívó más típust ad át.
-    // A String(source) a bemenetet szöveggé alakítja.
-    // Az első replace az esetleges UTF-8 BOM karaktert távolítja el a fájl elejéről.
-    // A második replace a Windows (CRLF) és régi Mac (CR) sortöréseket egységesíti,
-    // és a JavaScriptben használt \n sortöréskarakterre cseréli őket.
+    // szovegge alakitjuk a bemenetet
     let src = String(source).replace(/^﻿/, '').replace(/\r\n?/g, '\n');
 
-    // Üres bemenet esetén nincs feldolgozható sor, ezért üres tömböt adunk vissza.
+    // ures bemenet = ures tomb
     if (src === '') return [];
 
-    // A split('\n') minden sortörésnél elvágja a szöveget, így sorok tömbje lesz.
+    // sorok tomb
     const lines = src.split('\n');
-    // Sok szerkesztő a fájl végére automatikusan tesz egy sortörést.
-    // Ilyenkor a split egy utolsó üres elemet is létrehoz; ezt az egyet levesszük.
-    // A fájlon belüli további üres sorokat viszont nem töröljük, azokat a parser hibának jelzi.
+    
+    //ha az utolso sor ures = eldobjuk
     if (lines[lines.length - 1] === '') lines.pop();
 
-    // Visszaadjuk a sorokat; a tényleges tartalmi és szintaktikai ellenőrzés később történik.
     return lines;
   }
 
@@ -535,155 +525,134 @@ function countGold(map) {
    * A forráskód teljes szintaktikai ellenőrzése és AST felépítése.
    * @returns {{ok:true, program:{body:Array}} | {ok:false, errors:{line:number, message:string}[]}}
    */
-  // A teljes programot ellenőrzi, majd a blokkokból AST-t (utasításfát) épít.
-  function parseProgram(source) {
-    // Ez a szintaktikai elemzés fő belépési pontja.
-    // Két nagy feladatot végez: először az egyes sorokat ellenőrzi, utána
-    // a behúzásokból felépíti, hogy mely utasítások mely blokkokba tartoznak.
 
-    // A forrás szövegét külön függvénnyel sorokra bontjuk.
+  function parseProgram(source) {
+
+    // forrast sorokra bontjuk
     const rawLines = splitSourceLines(source);
-    // Ide kerülnek az első ellenőrzési körben talált szintaktikai hibák.
+
     const errors = [];
-    // Ide kerülnek a már feldolgozott sorok: sorszám + behúzás + utasítás.
+    // feldolgozott sorok
     const lines = [];
 
-    // 1. lépés: soronkénti (lexikai + utasítás-szintű) ellenőrzés – minden hibát összegyűjtünk.
-    // Első kör: minden sort önállóan ellenőrzünk, és összegyűjtjük a sorhibákat.
     rawLines.forEach((raw, i) => {
-      // A tömb indexe 0-tól indul, a felhasználónak viszont 1-től számozzuk a sorokat.
+      
+      //felhasznalonak ertheto
       const no = i + 1;
+
       try {
-        // A nyelvben tabulátor helyett szóközökkel kell behúzni.
-        // Ez azért fontos, mert a blokkok határait a szóközök számából állapítjuk meg.
+        //ha van tabulator,hiba
         if (raw.indexOf('\t') !== -1) {
           throw new MineScriptSyntaxError(no, 'Tabulátor nem használható, a behúzást szóközökkel kell jelölni.');
         }
-        // A trim() a sor elejéről és végéről eltávolítja a whitespace karaktereket.
-        // Ha ezután üres szöveget kapunk, a sor üres vagy csak szóközökből áll.
+
+        //ha csak szokoz van a sorban, hiba
         if (raw.trim() === '') {
           throw new MineScriptSyntaxError(no, 'Üres sor nem szerepelhet a programban.');
         }
-        // A forrásnyelv csak látható ASCII karaktereket és sima szóközt enged.
-        // Az ékezetes betűk és a nem megengedett vezérlőjelek ezért hibásak.
+
+        // ekezetek vagy nem lathato karakterek a sorban, hiba
         if (/[^\x21-\x7E ]/.test(raw)) {
           throw new MineScriptSyntaxError(no, 'A sor nem megengedett (pl. ékezetes vagy láthatatlan) karaktert tartalmaz.');
         }
-        // Megszámoljuk a sor elején lévő szóközöket, ez lesz a behúzás mérete.
-        // Megszámoljuk a sor elején található szóközöket.
-        // Példa: "    step forward 2" esetén indent értéke 4 lesz.
-        // A képlet az eredeti sor hosszából kivonja a szóközök nélküli rész hosszát.
+
+        // behuzas merteke
         const indent = raw.length - raw.replace(/^ +/, '').length;
-        // A slice(indent) levágja a sor eleji behúzást, így a parancs tisztán marad.
-        // A behúzás számát külön eltároljuk, mert a második feldolgozási körben szükség lesz rá.
+
         const rest = raw.slice(indent);
-        // Ha a behúzás levágása után a parancs végén szóköz maradt, azt hibának vesszük.
+        //ha a sor vege szokoz, hiba
         if (/ $/.test(rest)) {
           throw new MineScriptSyntaxError(no, 'A sor végén felesleges szóköz áll.');
         }
-        // Két egymás utáni szóköz sem engedélyezett a parancs szavai között.
-        // Így a tokenek egyszerűen, egyetlen szóköz mentén szétválaszthatók.
+
+        // 2 szokoz eseten hiba
         if (rest.indexOf('  ') !== -1) {
           throw new MineScriptSyntaxError(no, 'A tokenek között pontosan egy szóköz állhat.');
         }
-        // A szóközök mentén tokenekre bontjuk a parancsot.
-        // A sort az egyes szóközöknél feldaraboljuk.
-        // Példa: "step forward 2" -> ["step", "forward", "2"].
+
+        // szokozoknel valasztunk
         const tokens = rest.split(' ');
-        // A tokenekből a parseCommand felismeri az utasítást és ellenőrzi a formáját.
+
+        // szintaktikat ellenorzunk
         const cmd = parseCommand(tokens, no);
-        // Sikeres sorfeldolgozás után eltároljuk a sor adatait.
-        // no: eredeti sorszám, indent: behúzás, cmd: az utasítás AST-leírása.
+
+        // no = eredeti sorszam, indent = behuzas merteke, cmd = parancs AST
         lines.push({ no, indent, cmd });
+
       } catch (e) {
-        // Csak a saját, általunk szándékosan előállított szintaktikai hibákat
-        // alakítjuk át a felhasználónak visszaadható hibalistává.
+        // felhasznalonak adjuk a hibat
         if (!(e instanceof MineScriptSyntaxError)) throw e;
-        // A hibához eltesszük a sorszámot és az érthető üzenetet.
         errors.push({ line: e.line, message: e.message });
       }
+
     });
-    // Az első körben minden sort önállóan ellenőriztünk. Ha volt hiba,
-    // nem kezdjük el a blokkszerkezet építését, mert a hibás sorokból
-    // nem lenne megbízható a teljes program felépítése.
+
+    // ha van hiba, visszaterunk a hibakkal
     if (errors.length) return { ok: false, errors };
 
-    // Második kör: a behúzások alapján felépítjük az if/else/while blokkokat.
-    // 2. lépés: blokkszerkezet a behúzások alapján.
-    // A második körben egy közös feldolgozási állapotot adunk át a blokkelemzőnek.
-    // lines tartalmazza az első körben ellenőrzött sorokat, pos pedig azt mutatja,
-    // hogy éppen hányadik sor feldolgozásánál tartunk. A függvények ezt a pozíciót
-    // közösen növelik, ezért nem kell minden rekurzív hívásnak új tömböt készíteni.
     const ctx = { lines, pos: 0 };
     try {
-      // A program első sora a legfelső szinten áll, tehát nem lehet behúzva.
-      // Ez a feltétel csak akkor vizsgálható, ha van legalább egy feldolgozott sor.
+      // ha az elso sor behuzott, hiba
       if (lines.length && lines[0].indent !== 0) {
         throw new MineScriptSyntaxError(lines[0].no, 'A program legfelső szintű sorai nem lehetnek behúzva.');
       }
-      // A teljes program legkülső blokkja 0 szóközös behúzási szinten van.
-      // A parseBlock ebből kiindulva rekurzívan megkeresi az if/while belső blokkjait is.
+      // lefut a parseBlock
       const body = parseBlock(ctx, 0);
-      // Normál esetben a parseBlock az összes sort feldolgozza. Ha még maradt sor,
-      // akkor valamilyen behúzási szint nem illeszkedett a várt blokkszerkezethez.
+
+      // ha még van feldolgozatlan sor, hiba
       if (ctx.pos < lines.length) {
-        // Elvileg nem fordulhat elő (0 alá nem mehet a behúzás), de biztos, ami biztos.
         throw new MineScriptSyntaxError(lines[ctx.pos].no, 'Hibás behúzás.');
       }
-      // Sikeres elemzés: a body az AST legfelső szintű utasításainak tömbje.
-      // A lineCount az eredeti forrás sorainak számát őrzi meg, a felület használhatja.
+
+      // ha minden rendben, visszaterunk az AST-vel
       return { ok: true, program: { body, lineCount: rawLines.length } };
+
     } catch (e) {
-      // A második körben a blokkstruktúra hibái jellemzően az első hibás behúzásnál
-      // megállítják a feldolgozást, ezért itt egyetlen hibát adunk vissza.
+      // ha a hiba nem MineScriptSyntaxError, akkor újra dobjuk
       if (!(e instanceof MineScriptSyntaxError)) throw e;
       return { ok: false, errors: [{ line: e.line, message: e.message }] };
     }
   }
 
-  // Egy adott behúzási szinthez tartozó utasításblokkot dolgoz fel.
   function parseBlock(ctx, blockIndent) {
-    // Egy adott behúzási szinthez tartozó utasításokat gyűjtjük össze.
-    // Például a 0 szóközös szint a teljes program, a 4 szóközös szint lehet
-    // egy if vagy while belseje.
+    // A blokkot alkoto utasítások listaja
     const body = [];
-    // A sorok listáját a ctx objektumból vesszük ki.
+
     const { lines } = ctx;
 
-    // Addig dolgozunk, amíg van még feldolgozatlan sor.
+    // amig van fel nem dolgozott sor
     while (ctx.pos < lines.length) {
-      // A pos mutatja az aktuálisan vizsgált sort.
+      // actual sor
       const ln = lines[ctx.pos];
 
-      // Ha a sor kevésbé van behúzva, mint a mostani blokk, akkor ez a blokk véget ért.
-      // A sort nem fogyasztjuk el: a hívó blokk fogja majd feldolgozni.
+      // ha a sor kisebb behuzasu, mint a blokk, akkor kilepunk
       if (ln.indent < blockIndent) break;
-      // Ha a sor mélyebben van behúzva, mint ez a blokk, akkor nem tartozhat
-      // közvetlenül ide. Ilyen új belső blokk csak if/while (vagy az if-hez
-      // kapcsolt else) után kezdődhet, ezért más esetben hibás a behúzás.
+
+      // ha a sor nagyobb behuzasu mint a blokk, hiba
       if (ln.indent > blockIndent) {
         throw new MineScriptSyntaxError(ln.no, `Hibás behúzás: ebben a blokkban ${blockIndent} szóköz a behúzás, itt ${ln.indent} áll. (Behúzott blokk csak if, else vagy while után kezdődhet.)`);
       }
 
-      // Az else nem lehet önálló parancs. A megfelelő if utáni sorban,
-      // közvetlenül az if feldolgozásakor kapcsoljuk hozzá az else ágat.
+      // ha ese eloztt nincs if, hiba
       if (ln.cmd.kind === 'else') {
         throw new MineScriptSyntaxError(ln.no, 'Az „else” előtt nem áll vele azonos behúzású „if”.');
       }
-      // Ezt a sort most már feldolgozzuk, ezért továbblépünk a következőre.
+
+      //tovabblepunk a kovetkezo sorra
       ctx.pos++;
-      // A parancs saját adatait kiegészítjük az eredeti sorszámmal.
-      // Erre futáskor szükség van, hogy hiba esetén meg tudjuk nevezni a sort.
+      // sorhoz tartozo utasitas-csomopontot keszitunk
       const cmd = Object.assign({ line: ln.no }, ln.cmd);
 
-      // Csak az if és while utasításoknak van saját, behúzott törzsük.
+      // ha if v while
       if (cmd.kind === 'if' || cmd.kind === 'while') {
-        // Megkeressük és feldolgozzuk a közvetlenül ehhez az utasításhoz tartozó blokkot.
+
+        // megkeressuk az ehhez tartozo blokkot
         cmd.body = parseChildBlock(ctx, blockIndent);
-        // else csak if után következhet, és pontosan az if-fel azonos behúzású.
-        // A ctx.pos már az if belső blokkja utáni első sorra mutat.
+
+        // ha az if-hez tartozik else
         if (cmd.kind === 'if' && ctx.pos < lines.length &&
             lines[ctx.pos].indent === blockIndent && lines[ctx.pos].cmd.kind === 'else') {
+              
           // Elmentjük az else sorának számát, mert a futtató ezt külön lépésként jelzi.
           cmd.elseLine = lines[ctx.pos].no;
           // Az else sort is elfogyasztjuk, így a következő sor már az else törzsének eleje lehet.
