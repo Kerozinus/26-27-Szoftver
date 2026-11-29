@@ -652,207 +652,213 @@ function countGold(map) {
         // ha az if-hez tartozik else
         if (cmd.kind === 'if' && ctx.pos < lines.length &&
             lines[ctx.pos].indent === blockIndent && lines[ctx.pos].cmd.kind === 'else') {
-              
-          // Elmentjük az else sorának számát, mert a futtató ezt külön lépésként jelzi.
+
+          // az else sor szama
           cmd.elseLine = lines[ctx.pos].no;
-          // Az else sort is elfogyasztjuk, így a következő sor már az else törzsének eleje lehet.
+          
+          //leptetunk
           ctx.pos++;
-          // Az else saját, beljebb húzott utasításait is blokká alakítjuk.
+
+          // az else blokkja
           cmd.elseBody = parseChildBlock(ctx, blockIndent);
         }
       }
-      // A most elkészült utasítás-csomópontot hozzáadjuk a jelenlegi blokkhoz.
+
+      // utasitas csomopontot a blokkhoz adjuk
       body.push(cmd);
-      // Ha a következő sor kisebb behúzású, de nem egyezik egyik nyitott blokkéval sem,
-      // azt a hívó blokk fogja "Hibás behúzás"-ként jelezni.
     }
-    // Ha kiléptünk a while ciklusból, a body tartalmazza ennek a blokknak
-    // az összes közvetlen utasítását, az esetleges belső blokkokkal együtt.
+    //itt mar minden utasitas a bodyban van
     return body;
   }
 
-  // A következő, mélyebben behúzott sorokból gyermekblokkot készít.
   function parseChildBlock(ctx, parentIndent) {
-    // A ctx.pos a szülő if/while utáni következő sorra mutat.
-    // Ha ez a sor beljebb van húzva, akkor az lesz a gyermekblokk behúzási szintje.
+    // ha a kovi sor behuzasa nagyobb mint a folotte levoje
     if (ctx.pos < ctx.lines.length && ctx.lines[ctx.pos].indent > parentIndent) {
-      // Rekurzívan meghívjuk a parseBlock függvényt az új behúzási szinten.
-      // A parseBlock addig gyűjti a sorokat, amíg azok ezen a szinten maradnak.
+
+      // a parseBlock feldolgozza a blkokkot kisebb behuzasig
       return parseBlock(ctx, ctx.lines[ctx.pos].indent);
     }
-    // Ha nincs mélyebben behúzott következő sor, akkor a blokk üres.
-    // A nyelvtan ezt megengedi, tehát ez önmagában nem szintaktikai hiba.
-    return []; // a nyelvtan szerint üres blokk is megengedett
+    
+    return [];
   }
 
   // ---------------------------------------------------------------------------
   // Futtatás
   // ---------------------------------------------------------------------------
 
-  // Futtatás közbeni saját hiba: kódot és forrássort is tárol.
+  // idotullepesi hibak
   class MineScriptRuntimeError extends Error {
     constructor(code, line, detail) {
-      // Ha van részletes, konkrét hibaüzenet, azt használjuk.
-      // Egyébként a kódhoz tartozó általános leírást keressük ki.
-      // Ha ilyen sincs, maga a hibakód lesz az üzenet.
+  
       super(detail || ERROR_DESCRIPTIONS[code] || code);
-      // A géppel is kezelhető hibakódot külön eltároljuk.
+      // hibakod
       this.code = code;
-      // A forrásprogram azon sora, amely futás közben hibát okozott.
+      // hibas sor
       this.line = line;
-      // A saját részletes szöveg; hiány esetén üres szöveg.
+      // hiba leirasa
       this.detail = detail || '';
     }
   }
 
-  // 32 bites, előjeles egész aritmetika túlcsordulással (a feladat nem rögzíti,
-  // mi történjen túlcsorduláskor; a determinisztikus viselkedés a cél).
-  // A bitwise OR 0-ra alakítás 32 bites előjeles egész tartományra kényszeríti az értéket.
+  // 32 bites szamokra alakotjuk a js 64 bites szamait
   const wrap32 = (x) => x | 0;
 
-  // Belső típusneveket magyar feliratokra fordít.
+  // magyar nyelvre alakitjuk a tipusneveket
   function typeName(t) {
     return t === 'int' ? 'egész' : 'logikai';
   }
 
-  // A futás közbeni értéket megjeleníthető szöveggé alakítja.
+  // futas kozben a valtozok ertekeit szovegge alakitja
   function formatValue(v) {
     return v.type === 'bool' ? (v.value ? 'true' : 'false') : String(v.value);
   }
 
-  /**
-   * A futtató állapota. A `steps()` generátor minden feldolgozott programsor
-   * és minden robotlépés után eseményt ad vissza, így a felület tetszőleges
-   * sebességgel animálhatja a futást.
-   */
-  // A program futtatásáért és a robot/térkép/változók állapotának kezeléséért felel.
   class Runner {
     constructor(program, map) {
-      // A Runner megkapja a már feldolgozott programot (AST-t) és a térkép adatait.
+      // a feldolgozott program
       this.program = program;
-      // A térkép méretei külön tulajdonságként is eltárolódnak a gyors ellenőrzéshez.
+
+      // terkep meretei
       this.rows = map.rows;
       this.cols = map.cols;
-      // A grid lesz a futás közben módosítható térkép. Kétdimenziós tömb: sorok és oszlopok.
+
+      // futas kozben modosithato terkep
       this.grid = [];
-      // A discovered ugyanekkora logikai rács: megjegyzi, melyik mezőt fedezte már fel a robot.
+
+      // melyiket fedezte mar fel a robot
       this.discovered = [];
-      // A bemeneti térképet belső, módosítható rácsba másoljuk.
+
+      // robot pozicioja es iranya
       for (let r = 0; r < map.rows; r++) {
         const row = [];
+
         for (let c = 0; c < map.cols; c++) {
           const ch = map.grid[r][c];
+
           // Megnézzük, hogy a cella robotirány-jelölő-e.
           const dir = DIR_CHARS.indexOf(ch);
+
+          //ha igen, elmentjuk a robot poziciojat, iranyat, cella -> uresre
           if (dir !== -1) {
             this.robot = { r, c, dir };
             row.push(CELL_EMPTY);
-          } else {
+          } 
+          //ha nem, elmentjuk a cella erteket
+          else {
             row.push(ch);
           }
         }
+
         this.grid.push(row);
         this.discovered.push(new Array(map.cols).fill(false));
       }
+
+      //ha nincs robot, hiba
       if (!this.robot) throw new Error('A térképen nincs robot.');
-      // A robot induló mezője már felfedezettnek számít.
+
+      //robot indulo mezoje = felfedezett
       this.discovered[this.robot.r][this.robot.c] = true;
-      // A változókat Map tárolja: kulcs a változó neve, érték egy { type, value } objektum.
+
+      // a valtozok a map objektumba kerulnek
       this.vars = new Map();
-      // A feldolgozott utasítások / ciklusfeltétel-vizsgálatok számlálója.
+
+      // futott utasitasok szama
       this.stepCount = 0;
-      // Az eddig kibányászott aranydarabok száma.
+
+      // kibanyaszott aranyak szama
       this.gold = 0;
-      // A print utasítások szöveges eredményei kerülnek ebbe a tömbbe.
+
+      // print utasitasok eredmenyei
       this.output = [];
-      // A legutóbb végrehajtott forráskódsor száma; kezdetben még nincs ilyen.
+
+      // a legutobbi vizsgalat helye (IsThere)
       this.currentLine = null;
-      // READY: még nem indult el; RUNNING: fut; OK: sikeresen befejeződött; ERROR: hibával állt le.
+
+      // a kod statusza
       this.status = 'READY'; // READY | RUNNING | OK | ERROR
-      // A futás közben keletkezett hiba adatai, vagy null, ha nem történt hiba.
+
+      // hibak
       this.error = null;
     }
 
-    // Generátor: eseményeket ad vissza, hogy a felület lépésenként animálhassa a futást.
     *steps() {
-      // A csillag miatt ez generátorfüggvény: yield segítségével részletekben ad vissza eseményeket.
-      // A felület minden esemény után megállhat, kirajzolhatja az új állapotot, majd folytathatja.
+      
+      //statuszt runningra allitjuk
       this.status = 'RUNNING';
+      
       try {
-        // A teljes program legfelső blokkját hajtjuk végre. A yield* továbbadja
-        // az execBlock által kibocsátott eseményeket ennek a generátornak.
+        // vegrehajtjuk a programot
         yield* this.execBlock(this.program.body);
-        // Ha hiba nélkül végigértünk, a program sikeresen befejeződött.
+
+        // ha nincs hiba
         this.status = 'OK';
         this.currentLine = null;
       } catch (e) {
-        // A várt futásidejű hibákat eltároljuk, de a programozási hibákat nem rejtjük el.
+        
+        // ha hiba
         if (!(e instanceof MineScriptRuntimeError)) throw e;
         this.status = 'ERROR';
-        // A hiba fontos adatait egyszerű objektumban tároljuk a felület számára.
+
+        // eltaroljuk a hiba adatait
         this.error = { code: e.code, line: e.line, message: e.message };
         this.currentLine = e.line;
       }
-      // A végén egy külön end esemény jelzi a felületnek, hogy a futás befejeződött.
+      // futas vege -> nincs tobb esemeny
       yield { type: 'end' };
     }
-
-    /** Végigfuttatja a programot animáció nélkül. */
-    // A generátort végiglépteti, eseményeket nem animálva, majd visszaadja az eredményt.
+ 
+    // nem animalva visszaadja a teljes futas eredmenyet
     runToEnd() {
-      // Létrehozzuk a steps() generátort.
+
       const it = this.steps();
-      // A next() mindig a következő yield-ig futtatja a generátort.
-      // A done akkor lesz true, amikor a generátor már teljesen befejeződött.
-      // Ezzel a ciklussal minden eseményen azonnal továbbhaladunk, animáció nélkül.
+      
+      //vegig futtatjuk a programot, amig van next() esemeny
       while (!it.next().done) { /* tovább */ }
-      // A futás végeztével visszaadjuk az összesített eredményt.
+      
+      //teljes futas eredmenye
       return this.result();
     }
 
-    // Összeállítja a futás aktuális eredményét egy külső felület számára.
+    // teljes futas eremdenye felhasznalo szamara
     result() {
-      // A belső állapotból egy külsőleg könnyen használható eredményobjektumot készítünk.
       return {
-        // A futás állapota: READY, RUNNING, OK vagy ERROR.
         status: this.status,
         errorCode: this.error ? this.error.code : null,
         errorLine: this.error ? this.error.line : null,
         errorMessage: this.error ? this.error.message : null,
         gold: this.gold,
         steps: this.stepCount,
-        // slice() másolatot készít, így a hívó nem közvetlenül a Runner belső tömbjét kapja meg.
+        // masolat
         output: this.output.slice(),
-        // A robot sorát, oszlopát és iránykarakterét adjuk vissza.
+        // a robot pozicioja es iranya
         robot: { r: this.robot.r, c: this.robot.c, dir: DIR_CHARS[this.robot.dir] },
       };
     }
 
-    // Egy feldolgozott programsor számlálása és line-esemény kibocsátása.
+    //minden utasitas elott
     *tick(line) {
-      // Minden új utasítás-/feltétel-vizsgálat előtt töröljük az előző isThere
-      // vizsgálat koordinátáját. Így nem marad régi megfigyelés az új eseményben.
+      // regit toroljuk
       this.lastLook = null;
-      // Megakadályozzuk, hogy végtelen ciklus vagy túl hosszú program korlátlanul fusson.
-      // A limit elérésekor még nem növeljük tovább a számlálót, hanem hibát dobunk.
+
+      // futasi idot vizsgalunk (vegtelen ciklusok ellen)
       if (this.stepCount >= MAX_STEPS) {
         throw new MineScriptRuntimeError('INSTRUCTION_COUNT_LIMIT_EXCEEDED', line);
       }
-      // Ha még a limit alatt vagyunk, eggyel növeljük az utasításszámlálót.
+      
+      //noveljuk a lepest
       this.stepCount++;
-      // Megjegyezzük, hogy a program melyik sorát hajtjuk éppen végre.
+
+      // melyik sorban jarunk
       this.currentLine = line;
-      // A felület ebből tudja, melyik programsort kell kiemelnie.
+  
       yield { type: 'line', line };
     }
 
-    // A blokkban lévő parancsokat egymás után végrehajtja.
     *execBlock(body) {
-      // A body az AST-ben egy blokk utasításainak tömbje.
-      // Végigmegyünk rajta az eredeti sorrendben.
+      // a blokk minden parancsan
       for (const cmd of body) {
-        // Az aktuális parancs végrehajtása eseményeket is adhat vissza.
-        // A yield* ezeket továbbítja a hívó generátornak.
+        
+        // minden parancsot vegrehajtunk
         yield* this.execCommand(cmd);
       }
     }
