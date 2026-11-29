@@ -863,331 +863,389 @@ function countGold(map) {
       }
     }
 
-    // Az AST-parancs típusától függően végrehajtja az adott műveletet.
+    //vegrehajtjuk a muveletet
     *execCommand(cmd) {
       const line = cmd.line;
+
       switch (cmd.kind) {
-        // Robot előre mozgatása a megadott számú mezővel.
+
+        //robot elore lepes
         case 'step': {
-          // Először jelezzük, hogy ezt a programsort dolgozzuk fel, és növeljük a számlálót.
+
+          // melyik sorban vagyunk
           yield* this.tick(line);
-          // Kiolvassuk a lépésszámot. Csak egész és nemnegatív szám fogadható el.
+
+          // lepesszam kiolvasasa | csak egesz nemnegativ lehet
           const n = this.readApiInt(cmd.arg, line, 'step forward', (v) => v >= 0, 'nemnegatív egész');
-          // A robot minden egyes mezőre külön lép; ezért itt egy utasítás több move eseményt adhat.
+
+          // ahanyszor kell lepni
           for (let i = 0; i < n; i++) {
-            // Az irányhoz tartozó [soreltolás, oszlopleltolás] értéket kérjük le.
-            // Például északnál [-1, 0], vagyis egy sorral feljebb, ugyanabban az oszlopban.
+
+            // iranyhoz tartozo sor es oszlop delta erteke
             const [dr, dc] = DIR_DELTA[this.robot.dir];
-            // Kiszámítjuk, melyik koordinátára kerülne a robot a következő lépéssel.
+
+            // hova kerul a robot
             const nr = this.robot.r + dr;
             const nc = this.robot.c + dc;
-            // Először azt nézzük meg, hogy a célmező egyáltalán a térképen belül van-e.
+
+            // a terkepen van e a robot celja
             if (!this.inBounds(nr, nc)) {
               throw new MineScriptRuntimeError('E_BEDROCK_HIT', line, `A robot lelépett volna a térképről (${i + 1}. lépésnél).`);
             }
-            // Ha a célmező a térképen belül van, ellenőrizzük, hogy fal-e.
+
+            // fal-e a robot celja
             if (this.grid[nr][nc] === CELL_WALL) {
-              // A falat is felfedezettnek jelöljük, hiszen a robot észlelte az ütközést.
+              // fal -> felfedezett
               this.discovered[nr][nc] = true;
               throw new MineScriptRuntimeError('E_BEDROCK_HIT', line, `A robot falnak ütközött (${i + 1}. lépésnél).`);
             }
-            // Ha nincs fal és a mező a pályán belül van, frissítjük a robot helyzetét.
+
+            // a robotot a celhelyre visszuk
             this.robot.r = nr;
             this.robot.c = nc;
-            // A mező, amelyre a robot belépett, már biztosan felfedezett.
+
+            // robot hely -> felfedezett
             this.discovered[nr][nc] = true;
-            // Minden tényleges mezőlépés külön esemény, így a felület animálhatja.
+
+            // minden lepest kulon animalunk
             yield { type: 'move', line };
           }
+
           return;
         }
-        // Robot elfordítása a belső iránysorrend szerint.
+
         case 'turn': {
-          // A fordulás is egy feldolgozott programsor, ezért meghívjuk a tick-et.
+
+          // a fordulas mar feldolgozott
           yield* this.tick(line);
-          // Kiolvassuk a fordulások számát; ez is egész és nemnegatív kell legyen.
+
+          // fordulasok szama | egesz nemnegativ szam
           const n = this.readApiInt(cmd.arg, line, 'turn by', (v) => v >= 0, 'nemnegatív egész');
-          // Négy irány van, ezért a 4-gyel vett maradék elég: 4 fordulás 0-val egyenértékű.
-          // A DIR_CHARS sorrendje miatt minden +1 egy balra fordulást jelent.
+
+          // 4 gyel valo osztas maradeka eleg mert csak 4 irany van
           this.robot.dir = (this.robot.dir + (n % 4)) % 4;
+
           yield { type: 'turn', line };
           return;
         }
-        // Az aktuális mezőn lévő arany kibányászása.
+
         case 'mine': {
-          // Elindítjuk ennek a parancsnak a feldolgozását.
+
+          // feldolgozzuk a parancsot
           yield* this.tick(line);
-          // A robot aktuális sorát és oszlopát kiolvassuk egy rövid objektumdestrukturálással.
+
+          // robot helyzete
           const { r, c } = this.robot;
-          // Csak akkor lehet bányászni, ha a robot mezőjén jelenleg aranyjelölő van.
+
+          // ha nincs a mezon arany
           if (this.grid[r][c] !== CELL_GOLD) {
             throw new MineScriptRuntimeError('E_NO_GOLD', line);
           }
-          // A kibányászott arany helyét üres mezőre cseréljük, tehát ugyanazt nem lehet újra bányászni.
+
+          // kibanyaszott arany mezoje -> ures mezore
           this.grid[r][c] = CELL_EMPTY;
-          // Növeljük az eddig megszerzett aranyak számát.
+
           this.gold++;
-          // Esemény a felületnek: ezen a soron aranyat bányásztunk.
+
           yield { type: 'mine', line };
           return;
         }
-        // Érték kiírása a program kimenetébe.
+
         case 'print': {
-          // A print utasítás végrehajtását is nyilvántartjuk.
+  
+          //feldolgozzuk
           yield* this.tick(line);
-          // Kiolvassuk a megadott értéket. Ha változónév szerepel, megkeressük a változó értékét.
+
+          // kiolvassuk a kiirando erteket
           const v = this.read(cmd.arg, line);
-          // A belső értékobjektumot egyszerű szöveggé alakítjuk, például true vagy 12 lesz belőle.
+
+          // szovegge alakitjuk
           const text = formatValue(v);
-          // A kimeneti tömbben szövegként tároljuk, hogy a felület ki tudja írni.
+
+          // elmentjuk szovegkent
           this.output.push(text);
+
           yield { type: 'print', line, text };
           return;
         }
-        // Kifejezés kiértékelése és érték tárolása a változóban.
+
         case 'set': {
-          // A set sor feldolgozásának kezdetét jelezzük.
+
+          // feldolgozas megkezdeset jelezzuk
           yield* this.tick(line);
-          // Kiértékeljük a parser által felépített kifejezést. Itt már tényleges értéket kapunk.
+
+          // a kifejezest kiertekeljuk
           const v = this.evaluate(cmd.expr, line);
-          // Megnézzük, hogy a változó korábban kapott-e már értéket.
+
           const existing = this.vars.get(cmd.name);
+
+          // ha nem letezo erteket kapott
           if (existing && existing.type !== v.type) {
             throw new MineScriptRuntimeError('E_TYPE_MISMATCH', line,
               `A(z) „${cmd.name}” változó ${typeName(existing.type)} típusú, nem kaphat ${typeName(v.type)} értéket.`);
           }
-          // Ha a típusellenőrzés sikeres, elmentjük az új értéket a változóhoz.
+
+          // elmentjuk az uj erteket
           this.vars.set(cmd.name, v);
-          // isThere esetén a robot előtti mezőt is megvizsgáltuk, ezt külön look eseménnyel jelezzük.
+
+          // isThehe nel look ot kuldunk
           if (cmd.expr.type === 'isThere') yield { type: 'look', line, cell: this.lastLook };
-          // Minden más értékadásnál általános set eseményt küldünk.
+
+          // minden masnal set et
           else yield { type: 'set', line };
           return;
         }
-        // Feltételes blokk: igaz esetben if, hamis esetben – ha van – else fut.
+
         case 'if': {
-          // Az if sor ellenőrzése is beleszámít a feldolgozási limitbe.
+        
+          // elinditjuk a feldolgozast
           yield* this.tick(line);
-          // A condition kiolvassa a feltételt, és hibát dob, ha az nem logikai érték.
+
+          // ha igaz a feltetel
           if (this.condition(cmd.cond, line)) {
-            // Igaz feltételnél az if-hez tartozó belső blokkot hajtjuk végre.
+            
+            //vegrehajtjuk a belso blokkot
             yield* this.execBlock(cmd.body);
+
+          //hamis feltetelnel
           } else if (cmd.elseBody) {
-            // Hamis feltételnél, ha volt else ág, annak sorát is külön jelezzük.
+            // jelezzuk ha volt else ag
             yield* this.tick(cmd.elseLine);
-            // Ezután az else blokk utasításai futnak le.
+
+            // lefut az else blokk
             yield* this.execBlock(cmd.elseBody);
           }
-          // Ha hamis a feltétel és nincs else, egyszerűen továbblépünk a következő utasításra.
+          // hamis feltetel es nincs else
           return;
         }
-        // A feltételt minden ciklus előtt újra ellenőrzi, amíg igaz.
+    
         case 'while': {
-          // A for (;;) egy szándékosan végtelen ciklus: a kilépést a break végzi.
-          // Így a feltételt a ciklus elején minden egyes ismétlés előtt újra ellenőrizzük.
+          // vegtelen
           for (;;) {
-            // Minden feltételvizsgálat új tick, tehát a while sor többször is számít.
+
+            // minden while futas uj thick
             yield* this.tick(line);
-            // Ha a feltétel hamis, a break kiléptet a ciklusból.
+
+            // ha kilep a while kilep a for is
             if (!this.condition(cmd.cond, line)) break;
-            // Igaz feltételnél végrehajtjuk a ciklus törzsét, majd visszatérünk a feltételhez.
+
+            // vegrehajtjuk a blokkot
             yield* this.execBlock(cmd.body);
           }
           return;
         }
+
+        //ha egyik se
         default:
           throw new Error('Ismeretlen csomópont: ' + cmd.kind);
       }
     }
 
-    // Megmondja, hogy a koordináta a térképen belül van-e.
+    // terkepen belul van e a koordinata
     inBounds(r, c) {
-      // A koordináta csak akkor érvényes, ha a sor és az oszlop is a 0-tól
-      // a méret-1-ig tartó tartományban van. A && miatt mind a négy feltételnek igaznak kell lennie.
       return r >= 0 && r < this.rows && c >= 0 && c < this.cols;
     }
 
-    // Egyszerű érték beolvasása; változónál ellenőrzi, hogy már kapott-e értéket.
+    //kiolvassuk az erteket
     read(sv, line) {
-      // Az sv (simple value) egy olyan AST-objektum, amely egy értéket ír le.
-      // Először megnézzük, hogy közvetlenül beírt számról vagy logikai értékről van-e szó.
+      
+      // ha az ertek int
       if (sv.kind === 'int') return { type: 'int', value: sv.value };
+
+      //ha az ertek logikai
       if (sv.kind === 'bool') return { type: 'bool', value: sv.value };
-      // Ha egyik sem, akkor változóhivatkozásról van szó; a név alapján kikeressük.
+
+      // ha egyik sem valtozonev alapjan keressuk az erteket
       const v = this.vars.get(sv.name);
-      // A Map.get undefined értéket ad, ha ilyen nevű változót még nem állítottunk be.
+
+      // ha az adott valtozo nem letezik
       if (!v) {
         throw new MineScriptRuntimeError('E_UNINITIALIZED', line, `A(z) „${sv.name}” változónak még nincs értéke.`);
       }
+
       // Ha létezik, visszaadjuk a változó eltárolt { type, value } objektumát.
       return v;
     }
 
-    // Robotparancs paraméterének ellenőrzése: egész típus és további feltétel.
     readApiInt(sv, line, apiName, okFn, expected) {
-      // Ezt a segédfüggvényt olyan paraméterekhez használjuk, amelyeknek egész számnak
-      // kell lenniük, és lehet még egy extra feltételük is (például nem lehetnek negatívak).
-      // Először a szokásos read() függvénnyel kiolvassuk az értéket.
+      
+      //kiolvassuk az erteket
       const v = this.read(sv, line);
-      // Hibás, ha nem egész típusú, vagy ha az átadott ellenőrző függvény hamisat ad.
+
+      // ha nem int v hamis a fuggveny 
       if (v.type !== 'int' || !okFn(v.value)) {
         throw new MineScriptRuntimeError('E_BAD_ARG', line,
           `A(z) „${apiName}” paramétere ${expected} kell legyen, de ${formatValue(v)} (${typeName(v.type)}) érkezett.`);
       }
-      // Sikeres ellenőrzés után már biztonságosan visszaadható a számérték.
+
       return v.value;
     }
 
-    // Feltétel kiolvasása; csak logikai értéket fogad el.
+    // feltetel kiolvasasa
     condition(sv, line) {
-      // Az if és while feltételeit ezen a ponton olvassuk ki.
+
+      // if es while felteteleinek kiolvasasa
       const v = this.read(sv, line);
-      // Feltételként csak true vagy false használható, egész szám nem.
+
+      // ha nem logikai a feltetel
       if (v.type !== 'bool') {
         throw new MineScriptRuntimeError('E_NON_BOOL_CONDITION', line, `A feltétel értéke ${formatValue(v)}, ami nem logikai érték.`);
       }
+
       return v.value;
     }
 
-    /** A robot előtti mező vizsgálata: 0 üres, 1 fal (vagy térképen kívül), 2 arany. */
-    // Megvizsgálja a robot előtt lévő mezőt, és a mezőt felfedezettként jelöli.
+    //robot elott levo mezot vizsgalja
     lookAhead() {
-      // A robot aktuális irányából meghatározzuk, melyik mező van közvetlenül előtte.
+
+      // meghatarozzuk melyik mezot kell vizsgalni
       const [dr, dc] = DIR_DELTA[this.robot.dir];
       const r = this.robot.r + dr;
       const c = this.robot.c + dc;
-      // Elmentjük a vizsgált koordinátát, hogy a felület a look eseménynél meg tudja jeleníteni.
+
+      // vizsgalt koordinata
       this.lastLook = { r, c };
-      // A térképen kívüli területet falnak tekintjük, ezért itt 1-et adunk vissza.
+
+      // terkepen kivuli terulet -> fal
       if (!this.inBounds(r, c)) return 1;
-      // A térképen belüli vizsgált mezőt felfedezettnek jelöljük.
+
+      // terkepen beluli vizsgalt mezo -> felfedezett
       this.discovered[r][c] = true;
-      // Kiolvassuk, milyen mező van a robot előtt.
+
+      // milyen mezo van a robot elott
       const cell = this.grid[r][c];
-      // A visszatérési kódok: 1 = fal, 2 = arany, 0 = üres mező.
+
       if (cell === CELL_WALL) return 1;
       if (cell === CELL_GOLD) return 2;
       return 0;
     }
 
-    // A parser által létrehozott kifejezés-csomópontot kiértékeli.
+    // kifejezes vizsgalata
     evaluate(expr, line) {
-      // Az expr a parser által készített kifejezés-objektum (AST-csomópont).
-      // A type mező mondja meg, milyen fajta kifejezést kell tényleges értékké alakítani.
+
       switch (expr.type) {
+        
         case 'value':
-          // Egyszerű értéknél csak kiolvassuk a számot, logikai értéket vagy változót.
+
+          // kiolvassuk az erteket
           return this.read(expr.value, line);
+
         case 'isThere': {
-          // Az isThere paramétere csak 0, 1 vagy 2 lehet.
-          // Ezek a lookAhead által visszaadott mezőtípusok: üres, fal, arany.
+          
+          //lookAhead altal visszaadott ertek
           const w = this.readApiInt(expr.arg, line, 'isThere', (v) => v >= 0 && v <= 2, '0, 1 vagy 2');
-          // Megnézzük a robot előtti mezőt, és annak kódját összehasonlítjuk a kért értékkel.
-          // A visszatérési érték már logikai típusú: igaz, ha egyezik.
           return { type: 'bool', value: this.lookAhead() === w };
         }
+
         case 'not': {
-          // Kiolvassuk a not utáni értéket.
+
+          // not utani ertek
           const v = this.read(expr.arg, line);
-          // A tagadás csak logikai értékre alkalmazható.
+
+          // ha nem logikai
           if (v.type !== 'bool') this.badOperand('not', v, line);
-          // A ! operátor felcseréli az igaz és hamis értéket.
+          
+          // visszaadjuk felcserelve (false -> true)
           return { type: 'bool', value: !v.value };
         }
+
         case 'binop':
-          // Kétoperandusú műveletnél a külön függvény intézi az operandusok
-          // kiolvasását, típusellenőrzését és a tényleges számítást.
+          // lefuttatjuk az evaulateBinop ot
           return this.evaluateBinop(expr, line);
+          
         default:
           throw new Error('Ismeretlen kifejezés: ' + expr.type);
       }
     }
 
-    // Egységes hibát dob, ha egy operátor nem megfelelő típusú értéket kap.
+    // hibauzenet rossz tipusu operatorra
     badOperand(op, v, line) {
       throw new MineScriptRuntimeError('E_BAD_OPERAND', line,
         `A(z) „${op}” művelet nem alkalmazható ${typeName(v.type)} értékre (${formatValue(v)}).`);
     }
 
-    // Az operátor alapján ellenőrzi az operandus típusát.
     checkOperand(op, v, line) {
-      // A +, -, * és az összehasonlító (<, <=, >, >=) műveletek számokat várnak.
+
+      // ha nem int
       if ((ARITH_OPS.has(op) || COMPARE_OPS.has(op)) && v.type !== 'int') this.badOperand(op, v, line);
-      // Az and és or csak logikai értékekkel használható.
-      // Az = és <> külön szabályt kapnak: azoknál a két oldalnak kell azonos típusúnak lennie.
+      
+      // ha nem logikai
       if (LOGIC_OPS.has(op) && v.type !== 'bool') this.badOperand(op, v, line);
     }
 
-    // Kétoperandusú művelet kiértékelése és típusellenőrzése.
     evaluateBinop(expr, line) {
+
       const { op } = expr;
-      // Balról jobbra: az első operandus beolvasása és azonnali ellenőrzése...
+
+      //ellenorizzuk az elso operandust
       const a = this.read(expr.left, line);
       this.checkOperand(op, a, line);
-      // ...majd a másodiké (rövidzár nincs, a második mindig beolvasásra kerül).
+      
+      // a masodikat is ellenorizzuk
       const b = this.read(expr.right, line);
       this.checkOperand(op, b, line);
-      // Az egyenlőségvizsgálatnál (= és <>) megengedett számokat vagy logikai értékeket
-      // összehasonlítani, de a két oldal típusa nem térhet el egymástól.
+
+      // ha a ket oldal nem egyenlo tipusu
       if (EQUALITY_OPS.has(op) && a.type !== b.type) {
         throw new MineScriptRuntimeError('E_BAD_OPERAND', line,
           `A(z) „${op}” két oldala eltérő típusú (${typeName(a.type)} és ${typeName(b.type)}).`);
       }
-      // Ha az operandusok rendben vannak, az operátor alapján végrehajtjuk a műveletet.
-      // Minden ág a művelet eredményét és annak típusát tartalmazó objektumot ad vissza.
+
+      //tipust es eredmenyt adnak vissza
       switch (op) {
-        // Számolási műveletek: egész eredményt adnak, 32 bites előjeles tartományba hajtva.
+
+        // 32bites intet adnak
         case '+': return { type: 'int', value: wrap32(a.value + b.value) };
         case '-': return { type: 'int', value: wrap32(a.value - b.value) };
         case '*': return { type: 'int', value: Math.imul(a.value, b.value) };
-        // Összehasonlítások: a JavaScript eredménye true/false, tehát logikai értéket adnak.
+
+        // osszehasonlitasok
         case '<': return { type: 'bool', value: a.value < b.value };
         case '<=': return { type: 'bool', value: a.value <= b.value };
         case '>': return { type: 'bool', value: a.value > b.value };
         case '>=': return { type: 'bool', value: a.value >= b.value };
-        // Egyenlőség és különbözőség: szigorú összehasonlítás, típuskonverzió nélkül.
+
+        // szigoru osszehasonlitas
         case '=': return { type: 'bool', value: a.value === b.value };
         case '<>': return { type: 'bool', value: a.value !== b.value };
-        // Logikai műveletek: két logikai értékből új logikai értéket számítanak.
+
+        // 2 logikai ertekbol 1et szamolnak
         case 'and': return { type: 'bool', value: a.value && b.value };
         case 'or': return { type: 'bool', value: a.value || b.value };
+
         default: throw new Error('Ismeretlen operátor: ' + op);
       }
     }
 
-    /** A felületnek: a robot iránya karakterként. */
-    // Robot irányát a térképen használt karakterrel adja vissza.
+    // robot iranya karakterkent
     robotChar() {
       return DIR_CHARS[this.robot.dir];
     }
 
-    // Robot irányát magyar szöveges névvel adja vissza.
+    // robot iranya szovegkent
     robotDirName() {
       return DIR_NAMES[this.robot.dir];
     }
 
-    // A változókat tömbként adja vissza, megjelenítéshez.
+    // a valtozokat tombkent adja vissza
     variables() {
-      // A Map.entries() név-érték párokat ad. Az Array.from tömbbé alakítja.
-      // A map() minden párból egy egyszerű objektumot készít, amelyet a felület meg tud jeleníteni.
-      // A belső értéket itt is szöveggé alakítjuk a formatValue segítségével.
       return Array.from(this.vars.entries()).map(([name, v]) => ({ name, type: v.type, value: formatValue(v) }));
     }
   }
 
-  /** Kényelmi függvény: forráskód + térkép -> eredmény (tesztekhez). */
-  // Rövid segédfüggvény: parse, majd siker esetén futtatás.
   function run(source, map) {
-    // Ez egy kényelmi függvény, amely egyetlen hívással elvégzi a teljes folyamatot.
-    // Először megpróbáljuk szintaktikailag feldolgozni a forráskódot.
+
+    // szintaktikai elemzes
     const parsed = parseProgram(source);
-    // Ha a parser hibát talált, nincs mit futtatni: a szintaktikai hibákat adjuk vissza.
+    
+    // ha van hiba, visszaadjuk
     if (!parsed.ok) return { status: 'SYNTAX_ERROR', errors: parsed.errors };
-    // Sikeres parse után létrehozzuk a futtatót, és animáció nélkül végigfuttatjuk.
+    
+    // animacio nelkuli futtatas
     return new Runner(parsed.program, map).runToEnd();
   }
 
-  // A modulból kívülről elérhető függvények és konstansok listája.
+  // amiket el kell erni kivulrol
   return {
     KEYWORDS,
     MAX_STEPS,
