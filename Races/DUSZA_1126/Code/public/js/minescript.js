@@ -395,7 +395,7 @@ function countGold(map) {
     // Ha két token van
     if (tokens.length === 2) {
       
-      // Az isThere a robot előtti mező típusát vizsgálja; az arg a vizsgált kód.
+      // Az isThere a robot előtti mezőt hasonlitja ossze az arg ertekevel
       if (tokens[0] === 'isThere') return { type: 'isThere', arg: parseSimpleval(tokens[1], line) };
 
       // A not logikai tagadás; a tényleges bool-típus ellenőrzése futás közben lesz.
@@ -979,7 +979,7 @@ function countGold(map) {
 
           const existing = this.vars.get(cmd.name);
 
-          // ha nem letezo erteket kapott
+          // ha a valtozonak mar van erteke es az uj ertek tipusa != a korabbival
           if (existing && existing.type !== v.type) {
             throw new MineScriptRuntimeError('E_TYPE_MISMATCH', line,
               `A(z) „${cmd.name}” változó ${typeName(existing.type)} típusú, nem kaphat ${typeName(v.type)} értéket.`);
@@ -1132,7 +1132,7 @@ function countGold(map) {
 
         case 'isThere': {
           
-          //lookAhead altal visszaadott ertek
+          //IsThere parametere
           const w = this.readApiInt(expr.arg, line, 'isThere', (v) => v >= 0 && v <= 2, '0, 1 vagy 2');
           return { type: 'bool', value: this.lookAhead() === w };
         }
